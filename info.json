@@ -1,0 +1,11 @@
+{
+  "name": "coca-cola-industries",
+  "version": "0.2.7",
+  "title": "Coca-Cola Industries",
+  "author": "You and your bro",
+  "factorio_version": "2.1",
+  "description": "Coca-Cola production with dedicated recipe tab and robust test deposit placement.",
+  "dependencies": [
+    "base >= 2.1"
+  ]
+}
