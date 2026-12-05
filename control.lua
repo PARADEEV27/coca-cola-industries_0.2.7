@@ -1,36 +1,25 @@
 
 -- Coca-Cola Industries
 -- Factorio 2.1.x
--- Creates large test deposits near the player and fills incomplete deposits.
+-- Fixed deposits: create near spawn, never follow the player.
 
-local CHECK_INTERVAL = 120
-
--- Target number of resource tiles per deposit.
-local TARGET_TILES = 100
-
--- Resource amount in each tile.
+local PATCH_RADIUS = 7
 local AMOUNT_PER_TILE = 2500
-
--- Radius of each deposit in tiles.
-local PATCH_RADIUS = 6
-
--- Search radius around the player for a suitable center.
-local SEARCH_RADIUS = 40
+local RETRY_INTERVAL = 600
+local TARGET_TILES = 90
 
 local RESOURCE_CONFIG = {
   {
     name = "cci-sugarcane-patch",
     label = "sugarcane",
     offset_x = 12,
-    offset_y = 0,
-    angle = 0
+    offset_y = 0
   },
   {
     name = "cci-silica-sand-deposit",
     label = "silica sand",
     offset_x = -12,
-    offset_y = 0,
-    angle = math.pi
+    offset_y = 0
   }
 }
 
@@ -38,125 +27,96 @@ local function log_cci(message)
   log("[Coca-Cola Industries] " .. message)
 end
 
-local function is_water(surface, position)
-  local tile = surface.get_tile(position)
+local function get_state(surface)
+  storage.cci_deposit_state = storage.cci_deposit_state or {}
+  storage.cci_deposit_state[surface.index] =
+    storage.cci_deposit_state[surface.index] or {}
 
-  if not tile then
-    return true
-  end
-
-  -- Do not use collides_with("water-tile"):
-  -- "water-tile" is not a valid collision layer in Factorio 2.1.
-  return string.find(tile.name, "water", 1, true) ~= nil
+  return storage.cci_deposit_state[surface.index]
 end
 
-local function count_resources(surface, resource_name, position)
+local function is_water(surface, position)
+  local tile = surface.get_tile(position)
+  return not tile or string.find(tile.name, "water", 1, true) ~= nil
+end
+
+local function count_patch(surface, resource_name, center)
   local found = surface.find_entities_filtered({
     name = resource_name,
     area = {
-      {position.x - PATCH_RADIUS - 2, position.y - PATCH_RADIUS - 2},
-      {position.x + PATCH_RADIUS + 2, position.y + PATCH_RADIUS + 2}
+      {center.x - PATCH_RADIUS - 0.5, center.y - PATCH_RADIUS - 0.5},
+      {center.x + PATCH_RADIUS + 0.5, center.y + PATCH_RADIUS + 0.5}
     }
   })
 
   return found and #found or 0
 end
 
-local function find_patch_center(player, config)
+-- The center is stored permanently for this surface and resource.
+-- It is never recalculated from the player's current position.
+local function get_fixed_center(player, config)
   local surface = player.surface
+  local state = get_state(surface)
 
-  local target = {
-    x = player.position.x + config.offset_x,
-    y = player.position.y + config.offset_y
+  if state[config.name] and state[config.name].center then
+    return state[config.name].center
+  end
+
+  local spawn = player.force.get_spawn_position(surface)
+
+  local center = {
+    x = math.floor(spawn.x + config.offset_x) + 0.5,
+    y = math.floor(spawn.y + config.offset_y) + 0.5
   }
 
-  -- Search near the preferred location first.
-  local pos = surface.find_non_colliding_position(
-    config.name,
-    target,
-    SEARCH_RADIUS,
-    1
+  state[config.name] = {
+    center = center,
+    complete = false
+  }
+
+  log_cci(
+    "Fixed center for " .. config.label ..
+    " set to " .. center.x .. ", " .. center.y
   )
 
-  if pos and not is_water(surface, pos) then
-    return pos
-  end
-
-  -- Fallback: search around the player in rings.
-  for radius = 8, SEARCH_RADIUS, 4 do
-    for step = 0, 31 do
-      local angle = step * (2 * math.pi / 32) + config.angle
-
-      local candidate = {
-        x = player.position.x + math.cos(angle) * radius,
-        y = player.position.y + math.sin(angle) * radius
-      }
-
-      pos = surface.find_non_colliding_position(
-        config.name,
-        candidate,
-        5,
-        1
-      )
-
-      if pos and not is_water(surface, pos) then
-        return pos
-      end
-    end
-  end
-
-  return nil
+  return center
 end
 
-local function find_existing_center(surface, resource_name, position)
-  local found = surface.find_entities_filtered({
-    name = resource_name,
-    area = {
-      {position.x - SEARCH_RADIUS, position.y - SEARCH_RADIUS},
-      {position.x + SEARCH_RADIUS, position.y + SEARCH_RADIUS}
-    }
-  })
-
-  if not found or #found == 0 then
-    return nil
+local function create_patch(player, config)
+  if not player or not player.valid then
+    return
   end
 
-  -- Pick the closest existing tile so we can fill out a small old deposit.
-  local nearest = nil
-  local nearest_distance = math.huge
+  local surface = player.surface
+  local state = get_state(surface)
+  local center = get_fixed_center(player, config)
+  local resource_state = state[config.name]
 
-  for _, entity in pairs(found) do
-    if entity.valid then
-      local dx = entity.position.x - position.x
-      local dy = entity.position.y - position.y
-      local distance = dx * dx + dy * dy
-
-      if distance < nearest_distance then
-        nearest = entity
-        nearest_distance = distance
-      end
-    end
+  if resource_state.complete then
+    return
   end
 
-  return nearest and nearest.position or nil
-end
+  local before = count_patch(surface, config.name, center)
 
-local function create_patch_tiles(surface, config, center)
+  -- If an existing deposit is already large enough, do nothing.
+  if before >= TARGET_TILES then
+    resource_state.complete = true
+    log_cci(config.label .. ": existing deposit is sufficient.")
+    return
+  end
+
   local created = 0
 
-  -- A circular patch is less square-looking than a rectangular grid.
+  -- A fixed circular area. Retries only fill missing tiles here.
   for dx = -PATCH_RADIUS, PATCH_RADIUS do
     for dy = -PATCH_RADIUS, PATCH_RADIUS do
-      local distance_squared = dx * dx + dy * dy
-
-      if distance_squared <= PATCH_RADIUS * PATCH_RADIUS then
+      if dx * dx + dy * dy <= PATCH_RADIUS * PATCH_RADIUS then
         local position = {
-          x = math.floor(center.x) + dx + 0.5,
-          y = math.floor(center.y) + dy + 0.5
+          x = center.x + dx,
+          y = center.y + dy
         }
 
         if not is_water(surface, position) then
-          -- Avoid creating duplicate resource tiles.
           local existing = surface.find_entities_filtered({
             name = config.name,
             position = position,
@@ -187,106 +147,63 @@ local function create_patch_tiles(surface, config, center)
     end
   end
 
-  return created
-end
+  local after = count_patch(surface, config.name, center)
 
-local function ensure_resource(player, config)
-  if not player or not player.valid or not player.surface then
-    return false
+  if after >= TARGET_TILES then
+    resource_state.complete = true
   end
-
-  local surface = player.surface
-
-  -- Find an old, possibly tiny deposit near the player.
-  local center = find_existing_center(
-    surface,
-    config.name,
-    player.position
-  )
-
-  if not center then
-    center = find_patch_center(player, config)
-  end
-
-  if not center then
-    log_cci(
-      "Could not find land for " .. config.label ..
-      " near player " .. player.index .. "; retrying."
-    )
-    return false
-  end
-
-  local before = count_resources(surface, config.name, center)
-
-  if before >= TARGET_TILES then
-    return true
-  end
-
-  local created = create_patch_tiles(surface, config, center)
-  local after = count_resources(surface, config.name, center)
 
   log_cci(
     config.label ..
     ": tiles before=" .. before ..
     ", created=" .. created ..
-    ", tiles after=" .. after
+    ", tiles after=" .. after ..
+    ", complete=" .. tostring(resource_state.complete)
   )
-
-  return after >= TARGET_TILES
 end
 
-local function ensure_test_deposits(player)
-  if not player or not player.valid or not player.surface then
+local function ensure_deposits(player)
+  if not player or not player.valid then
     return
   end
 
-  local all_ok = true
-
   for _, config in pairs(RESOURCE_CONFIG) do
-    local ok = ensure_resource(player, config)
-
-    if not ok then
-      all_ok = false
-    end
+    create_patch(player, config)
   end
+end
 
-  storage.cci_spawn_deposits = storage.cci_spawn_deposits or {}
-
-  if all_ok then
-    storage.cci_spawn_deposits[player.index] = true
-  else
-    storage.cci_spawn_deposits[player.index] = nil
+local function ensure_all_players()
+  for _, player in pairs(game.connected_players) do
+    ensure_deposits(player)
   end
 end
 
 script.on_init(function()
-  storage.cci_spawn_deposits = {}
-  for _, player in pairs(game.players) do
-    ensure_test_deposits(player)
-  end
+  storage.cci_deposit_state = {}
+  ensure_all_players()
 end)
 
 script.on_configuration_changed(function()
-  storage.cci_spawn_deposits = {}
-  for _, player in pairs(game.players) do
-    ensure_test_deposits(player)
-  end
+  storage.cci_deposit_state = storage.cci_deposit_state or {}
+  ensure_all_players()
 end)
 
 script.on_event(defines.events.on_player_created, function(event)
-  ensure_test_deposits(game.get_player(event.player_index))
+  local player = game.get_player(event.player_index)
+  ensure_deposits(player)
 end)
 
+-- Joining or moving does not relocate deposits.
 script.on_event(defines.events.on_player_joined_game, function(event)
-  ensure_test_deposits(game.get_player(event.player_index))
+  local player = game.get_player(event.player_index)
+  ensure_deposits(player)
 end)
 
+-- Retry only incomplete deposits at their saved fixed coordinates.
 script.on_event(defines.events.on_tick, function(event)
-  if event.tick % CHECK_INTERVAL ~= 0 then
+  if event.tick % RETRY_INTERVAL ~= 0 then
     return
   end
 
-  for _, player in pairs(game.connected_players) do
-    ensure_test_deposits(player)
-  end
+  ensure_all_players()
 end)
