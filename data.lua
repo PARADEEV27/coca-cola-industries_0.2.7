@@ -2,11 +2,17 @@
 -- Coca-Cola Industries
 -- Factorio 2.1.x
 
-local function make_item(name, icon, subgroup, order, stack_size)
+local MOD = "__coca-cola-industries__"
+
+local function icon(name)
+  return MOD .. "/graphics/icons/" .. name
+end
+
+local function make_item(name, icon_file, subgroup, order, stack_size)
   return {
     type = "item",
     name = name,
-    icon = icon,
+    icon = icon_file,
     icon_size = 64,
     subgroup = subgroup,
     order = order or ("z[cci]-" .. name),
@@ -15,7 +21,7 @@ local function make_item(name, icon, subgroup, order, stack_size)
 end
 
 -- =========================================================
--- GROUPS: dedicated Coca-Cola Industries crafting tab
+-- GROUPS
 -- =========================================================
 
 data:extend({
@@ -23,7 +29,7 @@ data:extend({
     type = "item-group",
     name = "cci-production",
     order = "z[cci]",
-    icon = "__coca-cola-industries__/graphics/icons/cola-crate.PNG",
+    icon = icon("cola-crate.PNG"),
     icon_size = 64,
     inventory_order = "z"
   },
@@ -58,101 +64,27 @@ data:extend({
 -- =========================================================
 
 data:extend({
-  -- Raw materials
-  make_item(
-    "cci-sugarcane",
-    "__coca-cola-industries__/graphics/icons/sugarcane.PNG",
-    "cci-raw",
-    "a[sugarcane]"
-  ),
-  make_item(
-    "cci-silica-sand",
-    "__coca-cola-industries__/graphics/icons/silica-sand.PNG",
-    "cci-raw",
-    "b[silica-sand]"
-  ),
+  make_item("cci-sugarcane", icon("sugarcane.PNG"), "cci-raw", "a"),
+  make_item("cci-silica-sand", icon("silica-sand.PNG"), "cci-raw", "b"),
 
-  -- Syrup ingredients
-  make_item(
-    "cci-sugar",
-    "__coca-cola-industries__/graphics/icons/sugar.PNG",
-    "cci-processing",
-    "a[sugar]"
-  ),
-  make_item(
-    "cci-caramel-colour",
-    "__coca-cola-industries__/graphics/icons/caramel-colour.PNG",
-    "cci-processing",
-    "b[caramel-colour]"
-  ),
-  make_item(
-    "cci-flavour-concentrate",
-    "__base__/graphics/icons/chemical-plant.png",
-    "cci-processing",
-    "c[flavour-concentrate]"
-  ),
-  make_item(
-    "cci-caffeine",
-    "__base__/graphics/icons/solid-fuel.png",
-    "cci-processing",
-    "d[caffeine]"
-  ),
-  make_item(
-    "cci-acid-additive",
-    "__base__/graphics/icons/sulfur.png",
-    "cci-processing",
-    "e[acid-additive]"
-  ),
+  make_item("cci-sugar", icon("sugar.PNG"), "cci-processing", "a"),
+  make_item("cci-caramel-colour", icon("caramel-colour.PNG"), "cci-processing", "b"),
+  make_item("cci-flavour-concentrate", "__base__/graphics/icons/chemical-plant.png", "cci-processing", "c"),
+  make_item("cci-caffeine", "__base__/graphics/icons/solid-fuel.png", "cci-processing", "d"),
+  make_item("cci-acid-additive", "__base__/graphics/icons/sulfur.png", "cci-processing", "e"),
 
-  -- Packaging
-  make_item(
-    "cci-empty-can",
-    "__coca-cola-industries__/graphics/icons/cola-can.PNG",
-    "cci-packaging",
-    "a[empty-can]"
-  ),
-  make_item(
-    "cci-red-paint",
-    "__coca-cola-industries__/graphics/icons/caramel-colour.PNG",
-    "cci-packaging",
-    "b[red-paint]"
-  ),
-  make_item(
-    "cci-painted-can",
-    "__coca-cola-industries__/graphics/icons/cola-can.PNG",
-    "cci-packaging",
-    "c[painted-can]"
-  ),
-  make_item(
-    "cci-label",
-    "__coca-cola-industries__/graphics/icons/cola-bottle.PNG",
-    "cci-packaging",
-    "d[label]"
-  ),
-  make_item(
-    "cci-labeled-can",
-    "__coca-cola-industries__/graphics/icons/cola-can.PNG",
-    "cci-packaging",
-    "e[labeled-can]"
-  ),
+  make_item("cci-empty-can", icon("cola-can.PNG"), "cci-packaging", "a"),
+  make_item("cci-red-paint", icon("caramel-colour.PNG"), "cci-packaging", "b"),
+  make_item("cci-painted-can", icon("cola-can.PNG"), "cci-packaging", "c"),
+  make_item("cci-label", icon("cola-bottle.PNG"), "cci-packaging", "d"),
+  make_item("cci-labeled-can", icon("cola-can.PNG"), "cci-packaging", "e"),
 
-  -- Final products
-  make_item(
-    "cci-cola-can",
-    "__coca-cola-industries__/graphics/icons/cola-can.PNG",
-    "cci-products",
-    "a[cola-can]"
-  ),
-  make_item(
-    "cci-cola-crate",
-    "__coca-cola-industries__/graphics/icons/cola-crate.PNG",
-    "cci-products",
-    "b[crate]"
-  )
+  make_item("cci-cola-can", icon("cola-can.PNG"), "cci-products", "a"),
+  make_item("cci-cola-crate", icon("cola-crate.PNG"), "cci-products", "b")
 })
 
 -- =========================================================
--- COLA SYRUP FLUID
+-- COLA SYRUP
 -- =========================================================
 
 data:extend({
@@ -172,26 +104,16 @@ data:extend({
 })
 
 -- =========================================================
--- CUSTOM RESOURCE PROTOTYPES
+-- RESOURCE PROTOTYPES
 -- =========================================================
 
-local function clone_resource(
-  source_name,
-  new_name,
-  result_name,
-  map_color,
-  texture_path
-)
+local function clone_resource(source_name, new_name, result_name, map_color, texture)
   local source = data.raw.resource[source_name]
 
   if not source then
-    error(
-      "Coca-Cola Industries: base resource not found: "
-      .. source_name
-    )
+    error("[Coca-Cola Industries] Missing base resource: " .. source_name)
   end
 
-  -- Dedicated map-generation control.
   data:extend({
     {
       type = "autoplace-control",
@@ -203,12 +125,10 @@ local function clone_resource(
   })
 
   local resource = table.deepcopy(source)
-
   resource.name = new_name
   resource.order = "z[cci]-" .. new_name
   resource.map_color = map_color
 
-  -- Extract the corresponding custom item.
   resource.minable = {
     mining_time = 0.5,
     results = {
@@ -220,11 +140,11 @@ local function clone_resource(
     }
   }
 
-  -- Use the custom image instead of iron/stone graphics.
-  -- These source images are expected to be 64x64 PNG files.
+  -- Use an existing icon as the world resource sprite.
+  -- This avoids references to missing graphics/entity PNG files.
   resource.stages = {
     sheet = {
-      filename = texture_path,
+      filename = texture,
       priority = "extra-high",
       size = 64,
       frame_count = 1,
@@ -232,11 +152,8 @@ local function clone_resource(
     }
   }
 
-  -- A single graphic stage, used for all resource amounts.
   resource.stage_counts = {1}
 
-  -- Keep the cloned resource's valid collision and mining properties,
-  -- but enable its own map-generation control.
   resource.autoplace = table.deepcopy(source.autoplace or {})
   resource.autoplace.control = new_name
   resource.autoplace.default_enabled = true
@@ -245,22 +162,20 @@ local function clone_resource(
   data:extend({resource})
 end
 
--- Sugarcane deposit
 clone_resource(
   "iron-ore",
   "cci-sugarcane-patch",
   "cci-sugarcane",
   {r = 0.25, g = 0.65, b = 0.18},
-  "__coca-cola-industries__/graphics/entity/sugarcane.png"
+  icon("sugarcane.PNG")
 )
 
--- Silica sand deposit
 clone_resource(
   "stone",
   "cci-silica-sand-deposit",
   "cci-silica-sand",
   {r = 0.83, g = 0.77, b = 0.58},
-  "__coca-cola-industries__/graphics/entity/silica-sand-deposit.png"
+  icon("silica-sand.PNG")
 )
 
 -- =========================================================
