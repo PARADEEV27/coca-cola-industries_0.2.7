@@ -1,0 +1,10 @@
+
+# Единый формат переносов строк
+*.lua text eol=lf
+*.json text eol=lf
+*.cfg text eol=lf
+*.md text eol=lf
+
+# Изображения — бинарные файлы
+*.png binary
+*.PNG binary
